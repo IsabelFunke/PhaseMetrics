@@ -23,7 +23,8 @@ These metrics include:
 
 Clone the repository:
 ```
-git clone ...
+cd <code_root>
+git clone https://gitlab.com/nct_tso_public/phasemetrics.git -b master PhaseMetrics
 ```
 The expected folder structure is
 ```
@@ -63,8 +64,9 @@ octave
 Then run
 ```
 pkg install -forge io
-pkg install "https://downloads.sourceforge.net/project/octave/Octave%20Forge%20Packages/Individual%20Package%20Releases/statistics-1.4.3.tar.gz
+pkg install "https://downloads.sourceforge.net/project/octave/Octave%20Forge%20Packages/Individual%20Package%20Releases/statistics-1.4.3.tar.gz"
 pkg install -forge image
+exit % leave the Octave shell
 ```
 
 - Install [oct2py](https://pypi.org/project/oct2py/) to call and excute Octave code in a Python script

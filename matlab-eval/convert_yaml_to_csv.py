@@ -81,8 +81,7 @@ if __name__ == '__main__':
     parser.add_argument("--datasplit", type=str, default="40-40", help="The data split to use.")
     parser.add_argument("--run", type=str, default='0', help="The experimental run to use.")
     parser.add_argument("--results_root", type=str, default="PhaseMetrics/results", help="Where to look for the predictions.")
-    parser.add_argument("--data_root", type=str, default="/mnt/ceph/tco/TCO-Staff/Homes/funkeisab/Data/cholec80",
-                        help="Where to look for the Cholec80 phase annotations.")
+    parser.add_argument("--data_root", type=str, default="??", help="Where to look for the Cholec80 phase annotations.")
 
     args = parser.parse_args()
 
