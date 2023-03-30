@@ -8,16 +8,21 @@ from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_sc
 
 from .cholec80_util import Cholec80, get_datasplit, get_targets, get_phase_segments
 
-OCTAVE_PATH = "PhaseMetrics/matlab-eval"
-OCTAVE_FOUND = True
-try:
-    from oct2py import octave
-    octave.eval('disp("Octave found.")')
-    print("Looking for MATLAB Evaluate function...")
-    octave.addpath(OCTAVE_PATH)
-    octave.eval('help Evaluate')
-except:
-    print("Error importing oct2py.octave... Will not be able to execute MATLAB evaluation code!")
+# set OCTAVE_CHECK = False to avoid looking for Octave
+OCTAVE_CHECK = True
+if OCTAVE_CHECK is True:
+    OCTAVE_PATH = "PhaseMetrics/matlab-eval"
+    OCTAVE_FOUND = True
+    try:
+        from oct2py import octave
+        octave.eval('disp("Octave found.")')
+        print("Looking for MATLAB Evaluate function...")
+        octave.addpath(OCTAVE_PATH)
+        octave.eval('help Evaluate')
+    except:
+        print("Error importing oct2py.octave... Will not be able to execute MATLAB evaluation code!")
+        OCTAVE_FOUND = False
+else:
     OCTAVE_FOUND = False
 
 eps = 0.000001
@@ -111,6 +116,11 @@ def report_results(experiment, datasplit, data_root, results_root="PhaseMetrics/
             report[metric][nan_strategy] =  \
                 summarize_phasewise_videowise_metric(experiment_results, test_ids, nruns, metric, nan_strategy, nlabels)
 
+    report["inflated_macro_f1_upper_bound"] = dict()
+    for nan_strategy in ["A", "B"]:
+        report["inflated_macro_f1_upper_bound"][nan_strategy] = \
+            calculate_f1_upper_bound(experiment_results, test_ids, nruns, nan_strategy, nlabels)
+
     for metric in ["accuracy", "precision", "recall", "f1", "jaccard"]:
         report["framewise_{}".format(metric)] = summarize_framewise_metric(experiment_results, nruns, metric, nlabels)
 
@@ -182,6 +192,38 @@ def summarize_phasewise_videowise_metric(experiment_results, test_ids, nruns, me
     assert (abs(result['std_P'] - std_P_) < eps)
 
     result['mean_P'] = np.mean([result[phase]['mean'] for phase in range(nlabels)]).item()
+
+    return result
+
+
+def calculate_f1_upper_bound(experiment_results, test_ids, nruns, nan_strategy=None, nlabels=Cholec80.num_phases):
+    result = dict()
+
+    precision_scores = np.asarray(
+        [[experiment_results[run][video_id]["precision"][nan_strategy] for video_id in test_ids] for run in range(nruns)]
+    )
+    assert (precision_scores.ndim == 3 and precision_scores.shape[0] == nruns
+            and precision_scores.shape[1] == len(test_ids) and precision_scores.shape[2] == nlabels)
+    mean_precision_per_run = np.nanmean(precision_scores, axis=(1, 2))
+
+    recall_scores = np.asarray(
+        [[experiment_results[run][video_id]["recall"][nan_strategy] for video_id in test_ids] for run in range(nruns)]
+    )
+    assert (recall_scores.ndim == 3 and recall_scores.shape[0] == nruns and recall_scores.shape[1] == len(test_ids)
+            and recall_scores.shape[2] == nlabels)
+    mean_recall_per_run = np.nanmean(recall_scores, axis=(1, 2))
+
+    f1_upper_bound_per_run = [
+        (2 * mean_precision_per_run[i] * mean_recall_per_run[i]) / (mean_precision_per_run[i] + mean_recall_per_run[i])
+        for i in range(nruns)
+    ]
+    result['mean'] = np.mean(f1_upper_bound_per_run).item()
+    result['std_R'] = np.std(f1_upper_bound_per_run, ddof=1).item() if nruns > 1 else np.nan
+
+    if nruns > 1:  # add harmonic mean of overall means
+        mean_precision = np.nanmean(precision_scores)
+        mean_recall = np.nanmean(recall_scores)
+        result['overall'] = ((2 * mean_precision * mean_recall) / (mean_precision + mean_recall)).item()
 
     return result
 
@@ -347,7 +389,7 @@ def get_results(experiment, datasplit, data_root, results_root="PhaseMetrics/res
     return experiment_results
 
 
-def get_results_(predictions_file, targets, test_ids, nlabels, fps=1):
+def get_results_(predictions_file, targets, test_ids, nlabels, fps=1, return_conf_mat=False):
     predictions_dict = yaml.safe_load(open(predictions_file))
     assert (predictions_dict['fps'] == fps)
 
@@ -369,7 +411,10 @@ def get_results_(predictions_file, targets, test_ids, nlabels, fps=1):
     for metric in framewise_metrics:
         run_results["framewise_{}".format(metric)] = framewise_metrics[metric]
 
-    return run_results
+    if return_conf_mat:
+        return run_results, framewise_confusion_matrix
+    else:
+        return run_results
 
 
 def calc_video_metrics(y_true, y_pred, nlabels=Cholec80.num_phases):
