@@ -320,7 +320,7 @@ def summarize_relaxed_metrics(experiment_results, test_ids, nruns, nlabels=Chole
 
 
 def get_results(experiment, datasplit, data_root, results_root="PhaseMetrics/results", run=None, fps=1,
-                nlabels=Cholec80.num_phases):
+                nlabels=Cholec80.num_phases, return_conf_mat=False):
     """ Calculate video-wise and frame-wise evaluation results.
 
     Predictions are expected to be found in 'predictions.yaml' files,
@@ -344,12 +344,16 @@ def get_results(experiment, datasplit, data_root, results_root="PhaseMetrics/res
         The frequency (in frames per second) at which predictions were made. Defaults to 1.
     nlabels: int, optional
         The number of surgical phases that are to be predicted. Defaults to 7.
+    return_conf_mat: bool, optional
+        Whether or not to return the overall confusion matrix. Defaults to False.
 
     Returns
     -------
-    list
+    list or (list, np.ndarray)
         A list of evaluation results, with one item per experimental run.
         For each experimental run, a dictionary of video-wise and frame-wise evaluation results is stored in the list.
+        If return_conf_mat is True, the overall confusion matrix, which is the sum of the frame-wise confusion matrices
+        over all experimental runs, is returned in addition.
     """
 
     test_ids = get_datasplit(datasplit)['test']
@@ -374,19 +378,29 @@ def get_results(experiment, datasplit, data_root, results_root="PhaseMetrics/res
             return []
 
     experiment_results = []
+    if return_conf_mat is True:
+        confusion_matrix = np.zeros([nlabels, nlabels], dtype=np.int64)
     cnt = 0
     for run_dir in run_dirs:
         predictions_file = os.path.join(predictions_dir, run_dir, "predictions.yaml")
         print("Computing metrics for file {}...".format(predictions_file))
 
-        run_results = get_results_(predictions_file, targets, test_ids, nlabels, fps)
+        if return_conf_mat:
+            run_results, conf_mat = get_results_(predictions_file, targets, test_ids, nlabels, fps, return_conf_mat=True)
+            confusion_matrix += conf_mat
+        else:
+            run_results = get_results_(predictions_file, targets, test_ids, nlabels, fps, return_conf_mat=False)
         run_results["run"] = (cnt, run_dir)
 
         experiment_results.append(run_results)
         cnt += 1
 
     assert (cnt == len(experiment_results))
-    return experiment_results
+
+    if return_conf_mat:
+        return experiment_results, confusion_matrix
+    else:
+        return experiment_results
 
 
 def get_results_(predictions_file, targets, test_ids, nlabels, fps=1, return_conf_mat=False):
