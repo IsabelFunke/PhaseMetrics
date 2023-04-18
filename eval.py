@@ -432,7 +432,8 @@ def get_results_(predictions_file, targets, test_ids, nlabels, fps=1, return_con
 
 
 def calc_video_metrics(y_true, y_pred, nlabels=Cholec80.num_phases):
-    assert (y_true.shape[0] == y_pred.shape[0])
+    if (y_true.shape[0] != y_pred.shape[0]):
+        raise RuntimeError("Incompatible shapes: y_true {}, y_pred {}".format(y_true.shape, y_pred.shape))
 
     metrics = {
         'accuracy': None,
