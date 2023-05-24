@@ -48,6 +48,12 @@ def get_datasplit(datasplit):
             'val': ["{:02d}".format(i) for i in range(41, 49)],
             'test': ["{:02d}".format(i) for i in range(49, 81)]
         }
+    elif datasplit == "40-20-20":
+        split = {
+            'train': ["{:02d}".format(i) for i in range(1, 41)],
+            'val': ["{:02d}".format(i) for i in range(41, 61)],
+            'test': ["{:02d}".format(i) for i in range(61, 81)]
+        }
     else:
         raise ValueError("Unknown datasplit '{}'".format(datasplit))
 
