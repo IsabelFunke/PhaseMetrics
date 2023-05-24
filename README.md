@@ -30,7 +30,7 @@ if applicable, and standard deviation over experimental runs, if the predictions
 and F1 scores for this video and the missing phase to NaN even if they may *not* be undefined.
 - Despite some shortcomings of the original scripts for calculating the **relaxed** evaluation metrics 
 (see our [technical report](https://arxiv.org/abs/2305.13961) for a detailed discussion), our code matches the original implementation 1:1.
-- If `Octave` and `oct2py` (see [below](#Installing-Octave-and-oct2py-optional)) are installed on the system, 
+- If `Octave` and `oct2py` (see [below](#installing-octave-and-oct2py-optional)) are installed on the system, 
 the computed relaxed evaluation scores will be automatically compared to the scores calculated with the original MATLAB script (see directory `matlab-eval`).
 
 ## Format of the evaluation report
@@ -49,9 +49,10 @@ report the mean over phase-wise means at key  `'mean_P'`.
 To conform with the original MATLAB script, we report the mean and standard deviation over videos for relaxed accuracy 
 and the mean over phase-wise means and the standard deviation over phases for relaxed jaccard, relaxed precision, and relaxed recall.
 
-The following table summarizes how the evaluation metrics, defined in our [technical report](#Reference-paper), 
+The following table summarizes how the evaluation metrics, defined in our [technical report](https://arxiv.org/abs/2305.13961), 
 correspond to the values in the generated evaluation report:
-![You should see a list of the reported evaluation metrics here.](resources/phase_metrics.png)
+
+<img src="resources/phase_metrics.png" alt="You should see a list of the reported evaluation metrics here." width="75%" height="75%">
 
 ## Citation
 
@@ -188,7 +189,7 @@ To compute the evaluation results given **all** predictions for the example expe
 cd <code_root>
 python -m PhaseMetrics.eval --experiment "ResNet-LSTM_S-8" --datasplit "40-40" --results_root "PhaseMetrics/results" --data_root <data_root>
 ```
-This will generate an [evaluation report](#Format-of-the-evaluation-report) stored at `results/ResNet-LSTM_S-8/40-40/eval.yaml`.
+This will generate an [evaluation report](#format-of-the-evaluation-report) stored at `results/ResNet-LSTM_S-8/40-40/eval.yaml`.
 
 ## Comparison to original MATLAB script (requires pandas and Octave installation)
 
