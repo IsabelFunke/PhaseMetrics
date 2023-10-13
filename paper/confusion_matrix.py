@@ -4,7 +4,7 @@ import pandas as pd
 import seaborn as sn
 
 from ..eval import get_results
-from ..cholec80_util import Cholec80
+from ..utils import Cholec80
 
 
 def plot_overall_confusion_matrix(datasplit, data_root, normalize="row", include_sums=False, w=6.5, h=4.0, store_as="svg"):

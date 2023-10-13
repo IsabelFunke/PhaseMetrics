@@ -1,7 +1,7 @@
 import argparse
 import numpy as np
 
-from ..cholec80_util import Cholec80, get_targets, get_phase_segments, get_datasplit
+from ..utils import Cholec80, get_phase_segments
 
 from collections import namedtuple
 Video = namedtuple('Video', 'phase_labels phase_borders')
@@ -10,8 +10,8 @@ Video = namedtuple('Video', 'phase_labels phase_borders')
 def check_missing(data_root, datasplit="32-8-40"):
     print("***** datasplit: {} *****".format(datasplit))
     for subset in ['train', 'val', 'test']:
-        video_ids = get_datasplit(datasplit)[subset]
-        targets = get_targets(video_ids, data_root=data_root, fps=1)
+        video_ids = Cholec80.get_datasplit(datasplit)[subset]
+        targets = Cholec80.get_targets(video_ids, data_root=data_root, fps=1)
 
         video_list = []
         for video_id in video_ids:
@@ -34,7 +34,7 @@ def check_missing(data_root, datasplit="32-8-40"):
 
 def get_phase_durations(data_root):
     video_ids = ["{:02d}".format(i) for i in range(1, 81)]
-    targets = get_targets(video_ids, data_root=data_root, fps=1)
+    targets = Cholec80.get_targets(video_ids, data_root=data_root, fps=1)
 
     video_list = []
     for video_id in video_ids:

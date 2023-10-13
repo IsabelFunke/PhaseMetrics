@@ -4,7 +4,7 @@ import yaml
 import numpy as np
 import pandas as pd
 
-from ..cholec80_util import get_datasplit, get_targets
+from ..utils import Cholec80
 
 
 def main(data_root, experiment="ResNet-LSTM_S-8", datasplit="40-40", run='0', results_root="./results",
@@ -40,7 +40,7 @@ def main(data_root, experiment="ResNet-LSTM_S-8", datasplit="40-40", run='0', re
 
     sep = ' '
 
-    test_ids = get_datasplit(datasplit)['test']
+    test_ids = Cholec80.get_datasplit(datasplit)['test']
 
     # check whether targets have been written already
     target_files = [f for f in os.listdir(target_out) if f.endswith('-phase.txt')]
@@ -50,7 +50,7 @@ def main(data_root, experiment="ResNet-LSTM_S-8", datasplit="40-40", run='0', re
         for f in target_files:
             os.remove(os.path.join(target_out, f))
 
-        targets = get_targets(test_ids, data_root, fps)
+        targets = Cholec80.get_targets(test_ids, data_root, fps)
         for video_id in test_ids:
             labels = np.asarray(targets[video_id])
             labels = pd.DataFrame(labels, columns=['Phase'])

@@ -10,6 +10,15 @@ These metrics include:
 - A Python implementation of the **relaxed** evaluation metrics, which were used in many recent publications, 
 such as [TMRNet](https://github.com/YuemingJin/TMRNet/tree/main/code/eval/result/matlab-eval).
 
+## Updates
+
+- Oct 2023: Added support for the [AutoLaparo](https://autolaparo.github.io/) dataset. 
+Relaxed metrics will only be computed on Cholec80.
+
+  To evaluate your predictions on AutoLaparo, specify `--eval_data "AutoLaparo" --datasplit "10-4-7"`. Further, we assume
+that predicted phase labels range from 0 to 6 (instead of 1 to 7) and that `--data_root` points to the directory that 
+contains AutoLaparo's `labels` folder. See below and [here](#data-preparation) for more information on how to run `eval.py`.
+
 ## Reference paper
 
 A detailed definition of all implemented evaluation metrics along with an overview of previously published 

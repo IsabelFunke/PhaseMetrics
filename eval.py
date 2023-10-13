@@ -6,7 +6,7 @@ import yaml
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, jaccard_score, \
     confusion_matrix, balanced_accuracy_score
 
-from .cholec80_util import Cholec80, get_datasplit, get_targets, get_phase_segments
+from .utils import EvalData, get_phase_segments
 
 # set OCTAVE_CHECK = False to avoid looking for Octave
 OCTAVE_CHECK = True
@@ -27,8 +27,9 @@ else:
 
 eps = 0.000001
 
+
 def report_results(experiment, datasplit, data_root, results_root="PhaseMetrics/results", run=None,
-                   out_dir=None, force_overwrite=False, fps=1, nlabels=Cholec80.num_phases):
+                   out_dir=None, force_overwrite=False, fps=1, eval_data="Cholec80"):
     """ Generate evaluation report.
 
     Predictions are expected to be found in 'predictions.yaml' files,
@@ -45,12 +46,12 @@ def report_results(experiment, datasplit, data_root, results_root="PhaseMetrics/
 
     Parameters
     ----------
-    experiment : str
+    experiment: str
         The experiment to evaluate.
-    datasplit : str
+    datasplit: str
         The data split to use.
     data_root: str
-        Where to look for the Cholec80 data.
+        Where to look for the evaluation data.
     results_root: str, optional
         Where to look for the predictions.
     run: str, optional
@@ -64,8 +65,8 @@ def report_results(experiment, datasplit, data_root, results_root="PhaseMetrics/
         without recomputing anything.
     fps: int, optional
         The frequency (in frames per second) at which predictions were made. Defaults to 1.
-    nlabels: int, optional
-        The number of surgical phases that are to be predicted. Defaults to 7.
+    eval_data: str, optional
+        Specifies which dataset is used for evaluation. Valid choices are Cholec80 and AutoLaparo. Defaults to Cholec80.
 
     Returns
     -------
@@ -91,15 +92,19 @@ def report_results(experiment, datasplit, data_root, results_root="PhaseMetrics/
             report = yaml.safe_load(open(out_file))
             return report
 
-    test_ids = get_datasplit(datasplit)['test']
-    experiment_results = get_results(experiment, datasplit, data_root, results_root, run, fps, nlabels)
+    eval_dataset = EvalData.get_dataset(eval_data)
+    nlabels = eval_dataset.num_phases
+    test_ids = eval_dataset.get_datasplit(datasplit)['test']
+    experiment_results = get_results(experiment, datasplit, data_root, results_root, run, fps, eval_data=eval_data)
     nruns = len(experiment_results)
     assert (nruns > 0)
 
     print("Creating report...")
     report = {
         "predictions_dir": str(os.path.join(results_root, experiment, datasplit)),
-        "run_dirs": [t[1] for t in sorted([experiment_results[i]["run"] for i in range(nruns)], key=lambda t: t[0])],
+        "run_dirs": ["{}".format(t[1]) for t in
+                     sorted([experiment_results[i]["run"] for i in range(nruns)], key=lambda t: t[0])
+                     ],
         "fps": fps,
     }
     for metric in ["accuracy", "balanced_accuracy"]:
@@ -114,19 +119,20 @@ def report_results(experiment, datasplit, data_root, results_root="PhaseMetrics/
         report[metric] = dict()
         for nan_strategy in ["A", "B"]:
             report[metric][nan_strategy] =  \
-                summarize_phasewise_videowise_metric(experiment_results, test_ids, nruns, metric, nan_strategy, nlabels)
+                summarize_phasewise_videowise_metric(experiment_results, test_ids, nruns, metric, nlabels, nan_strategy)
 
     report["inflated_macro_f1_upper_bound"] = dict()
     for nan_strategy in ["A", "B"]:
         report["inflated_macro_f1_upper_bound"][nan_strategy] = \
-            calculate_f1_upper_bound(experiment_results, test_ids, nruns, nan_strategy, nlabels)
+            calculate_f1_upper_bound(experiment_results, test_ids, nruns, nlabels, nan_strategy)
 
     for metric in ["accuracy", "precision", "recall", "f1", "jaccard"]:
         report["framewise_{}".format(metric)] = summarize_framewise_metric(experiment_results, nruns, metric, nlabels)
 
-    report.update(
-        summarize_relaxed_metrics(experiment_results, test_ids, nruns, nlabels, compare_to_orig=OCTAVE_FOUND is True)
-    )
+    if eval_data.lower() == "cholec80":
+        report.update(
+            summarize_relaxed_metrics(experiment_results, test_ids, nruns, nlabels, compare_to_orig=OCTAVE_FOUND is True)
+        )
 
     yaml.safe_dump(report, stream=open(out_file, 'w'), default_flow_style=False)
     print("Stored evaluation report at '{}'.".format(out_file))
@@ -154,8 +160,7 @@ def summarize_videowise_metric(experiment_results, test_ids, nruns, metric, nan_
     }
 
 
-def summarize_phasewise_videowise_metric(experiment_results, test_ids, nruns, metric, nan_strategy=None,
-                                         nlabels=Cholec80.num_phases):
+def summarize_phasewise_videowise_metric(experiment_results, test_ids, nruns, metric, nlabels, nan_strategy=None):
     result = dict()
 
     if nan_strategy is None:
@@ -196,7 +201,7 @@ def summarize_phasewise_videowise_metric(experiment_results, test_ids, nruns, me
     return result
 
 
-def calculate_f1_upper_bound(experiment_results, test_ids, nruns, nan_strategy=None, nlabels=Cholec80.num_phases):
+def calculate_f1_upper_bound(experiment_results, test_ids, nruns, nlabels, nan_strategy=None):
     result = dict()
 
     precision_scores = np.asarray(
@@ -228,7 +233,7 @@ def calculate_f1_upper_bound(experiment_results, test_ids, nruns, nan_strategy=N
     return result
 
 
-def summarize_framewise_metric(experiment_results, nruns, metric, nlabels=Cholec80.num_phases):
+def summarize_framewise_metric(experiment_results, nruns, metric, nlabels):
     result = dict()
     if metric != "accuracy":
         all_results = np.asarray([experiment_results[run]["framewise_{}".format(metric)] for run in range(nruns)])
@@ -254,7 +259,7 @@ def summarize_framewise_metric(experiment_results, nruns, metric, nlabels=Cholec
     return result
 
 
-def summarize_relaxed_metrics(experiment_results, test_ids, nruns, nlabels=Cholec80.num_phases, compare_to_orig=True):
+def summarize_relaxed_metrics(experiment_results, test_ids, nruns, nlabels, compare_to_orig=True):
     if compare_to_orig is True:
         if nruns > 1:
             print("Summarization of relaxed metrics was implemented for one run only. "
@@ -320,7 +325,7 @@ def summarize_relaxed_metrics(experiment_results, test_ids, nruns, nlabels=Chole
 
 
 def get_results(experiment, datasplit, data_root, results_root="PhaseMetrics/results", run=None, fps=1,
-                nlabels=Cholec80.num_phases, return_conf_mat=False):
+                return_conf_mat=False, eval_data="Cholec80"):
     """ Calculate video-wise and frame-wise evaluation results.
 
     Predictions are expected to be found in 'predictions.yaml' files,
@@ -330,22 +335,22 @@ def get_results(experiment, datasplit, data_root, results_root="PhaseMetrics/res
 
     Parameters
     ----------
-    experiment : str
+    experiment: str
         The experiment to evaluate.
-    datasplit : str
+    datasplit: str
         The data split to use.
     data_root: str
-        Where to look for the Cholec80 data.
+        Where to look for the evaluation data.
     results_root: str, optional
         Where to look for the predictions.
     run: str, optional
         The experimental run to evaluate.
     fps: int, optional
         The frequency (in frames per second) at which predictions were made. Defaults to 1.
-    nlabels: int, optional
-        The number of surgical phases that are to be predicted. Defaults to 7.
     return_conf_mat: bool, optional
         Whether or not to return the overall confusion matrix. Defaults to False.
+    eval_data: str, optional
+        Specifies which dataset is used for evaluation. Valid choices are Cholec80 and AutoLaparo. Defaults to Cholec80.
 
     Returns
     -------
@@ -356,8 +361,11 @@ def get_results(experiment, datasplit, data_root, results_root="PhaseMetrics/res
         over all experimental runs, is returned in addition.
     """
 
-    test_ids = get_datasplit(datasplit)['test']
-    targets = get_targets(test_ids, data_root, fps)
+    eval_dataset = EvalData.get_dataset(eval_data)
+    compute_relaxed_metrics = eval_data.lower() == "cholec80"  # defined only for Cholec80
+    nlabels = eval_dataset.num_phases
+    test_ids = eval_dataset.get_datasplit(datasplit)['test']
+    targets = eval_dataset.get_targets(test_ids, data_root, fps)
 
     predictions_dir = os.path.join(results_root, experiment, datasplit)
     if run is not None:
@@ -386,10 +394,16 @@ def get_results(experiment, datasplit, data_root, results_root="PhaseMetrics/res
         print("Computing metrics for file {}...".format(predictions_file))
 
         if return_conf_mat:
-            run_results, conf_mat = get_results_(predictions_file, targets, test_ids, nlabels, fps, return_conf_mat=True)
+            run_results, conf_mat = get_results_(
+                predictions_file, targets, test_ids, nlabels, fps, return_conf_mat=True,
+                compute_relaxed_metrics=compute_relaxed_metrics
+            )
             confusion_matrix += conf_mat
         else:
-            run_results = get_results_(predictions_file, targets, test_ids, nlabels, fps, return_conf_mat=False)
+            run_results = get_results_(
+                predictions_file, targets, test_ids, nlabels, fps, return_conf_mat=False,
+                compute_relaxed_metrics=compute_relaxed_metrics
+            )
         run_results["run"] = (cnt, run_dir)
 
         experiment_results.append(run_results)
@@ -403,7 +417,8 @@ def get_results(experiment, datasplit, data_root, results_root="PhaseMetrics/res
         return experiment_results
 
 
-def get_results_(predictions_file, targets, test_ids, nlabels, fps=1, return_conf_mat=False):
+def get_results_(predictions_file, targets, test_ids, nlabels, fps=1,
+                 return_conf_mat=False, compute_relaxed_metrics=True):
     predictions_dict = yaml.safe_load(open(predictions_file))
     assert (predictions_dict['fps'] == fps)
 
@@ -415,11 +430,12 @@ def get_results_(predictions_file, targets, test_ids, nlabels, fps=1, return_con
         run_results[video_id] = calc_video_metrics(y_true, y_pred, nlabels)
         framewise_confusion_matrix += run_results[video_id]["confusion_matrix"]
 
-        relaxed_metrics = calc_relaxed_video_metrics(y_true, y_pred, list(range(nlabels)), fps, w=10,
-                                                     compare_to_orig=OCTAVE_FOUND is True,
-                                                     reproduce_bug=True, clip_results=True)
-        for metric in relaxed_metrics:
-            run_results[video_id]["relaxed_{}".format(metric)] = relaxed_metrics[metric]
+        if compute_relaxed_metrics is True:
+            relaxed_metrics = calc_relaxed_video_metrics(y_true, y_pred, list(range(nlabels)), fps, w=10,
+                                                         compare_to_orig=OCTAVE_FOUND is True,
+                                                         reproduce_bug=True, clip_results=True)
+            for metric in relaxed_metrics:
+                run_results[video_id]["relaxed_{}".format(metric)] = relaxed_metrics[metric]
 
     framewise_metrics = calc_conf_mat_metrics(framewise_confusion_matrix, nlabels)
     for metric in framewise_metrics:
@@ -431,7 +447,7 @@ def get_results_(predictions_file, targets, test_ids, nlabels, fps=1, return_con
         return run_results
 
 
-def calc_video_metrics(y_true, y_pred, nlabels=Cholec80.num_phases):
+def calc_video_metrics(y_true, y_pred, nlabels):
     if (y_true.shape[0] != y_pred.shape[0]):
         raise RuntimeError("Incompatible shapes: y_true {}, y_pred {}".format(y_true.shape, y_pred.shape))
 
@@ -482,7 +498,7 @@ def calc_video_metrics(y_true, y_pred, nlabels=Cholec80.num_phases):
     return metrics
 
 
-def calc_classification_scores(score_fn, y_true, y_pred, nlabels=Cholec80.num_phases, nan_strategy="A"):
+def calc_classification_scores(score_fn, y_true, y_pred, nlabels, nan_strategy="A"):
     """Calculate phase-wise classification scores with custom undefined value handling."""
     assert (score_fn in [precision_score, recall_score, f1_score, jaccard_score])
     assert (nan_strategy in ["A", "B", "C"])
@@ -535,7 +551,7 @@ def calc_classification_scores(score_fn, y_true, y_pred, nlabels=Cholec80.num_ph
     return scores
 
 
-def calc_conf_mat_metrics(confusion_matrix, nlabels=Cholec80.num_phases):
+def calc_conf_mat_metrics(confusion_matrix, nlabels):
     if confusion_matrix.dtype != float:
         confusion_matrix = confusion_matrix.astype(float)
 
@@ -623,7 +639,10 @@ def calc_relaxed_video_metrics(gtLabelID, predLabelID, labels, fps=1, w=10,
         if reproduce_bug is True:
 
             # relaxed boundary
-            # includes *bug* to conform with Matlab implementation: appending zeros to index created by checking the last t array elements (when preprending zeros would be correct)
+            """
+            # includes *bug* to conform with Matlab implementation: 
+            # create index by checking the last t array elements, then append zeros to index (when preprending zeros would be correct)
+            """
             if iPhase == 3 or iPhase == 4:  # Gallbladder dissection and packaging might jump between two phases
                 currDiff[np.concatenate((currDiff[:t] == -1, np.zeros(len(currDiff) - t, dtype=bool)), axis=0)] = 0  # late transition
                 currDiff[np.concatenate((np.logical_or(currDiff[-t:] == 1, currDiff[-t:] == 2), np.zeros(len(currDiff) - t, dtype=bool)), axis=0)] = 0  # early transition
@@ -716,16 +735,19 @@ def calc_relaxed_video_metrics(gtLabelID, predLabelID, labels, fps=1, w=10,
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description="Generate evaluation report.")
+    parser.add_argument("--eval_data", type=str, choices=["Cholec80", "AutoLaparo"], default="Cholec80",
+                        help="The dataset used for evaluation.")
     parser.add_argument("--experiment", type=str, default="ResNet-LSTM_S-8", help="The experiment to evaluate.")
     parser.add_argument("--datasplit", type=str, default="40-40", help="The data split to use.")
     parser.add_argument("--results_root", type=str, default="PhaseMetrics/results", help="Where to look for the predictions.")
-    parser.add_argument("--data_root", type=str, default="??", help="Where to look for the Cholec80 phase annotations.")
+    parser.add_argument("--data_root", type=str, default="??", help="Where to look for the folder with phase annotations.")
     parser.add_argument("--out_dir", type=str, default=None, help="Where to store the evaluation report. Optional.")
     parser.add_argument("--run", type=str, default=None, help="The experimental run to evaluate. Optional.")
 
     args = parser.parse_args()
 
     if args.data_root == '??':
-        print("Please specify the location of the Cholec80 data directory using the --data_root option.")
+        print("Please specify the location of the evaluation data using the --data_root option.")
     else:
-        report_results(args.experiment, args.datasplit, args.data_root, args.results_root,  args.run, args.out_dir)
+        report_results(args.experiment, args.datasplit, args.data_root, args.results_root,  args.run, args.out_dir,
+                       eval_data=args.eval_data)

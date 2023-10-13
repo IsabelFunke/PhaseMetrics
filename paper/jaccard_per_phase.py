@@ -2,7 +2,7 @@ import argparse
 import numpy as np
 
 from ..eval import get_results
-from ..cholec80_util import get_datasplit, Cholec80
+from ..utils import Cholec80
 
 
 def plot_jaccard_per_phase(datasplit, data_root, w=6.5, h=4.0, store_as="svg"):
@@ -19,7 +19,7 @@ def plot_jaccard_per_phase(datasplit, data_root, w=6.5, h=4.0, store_as="svg"):
         })
     import matplotlib.pyplot as plt
 
-    test_ids = get_datasplit(datasplit)['test']
+    test_ids = Cholec80.get_datasplit(datasplit)['test']
     experiment_results = get_results("ResNet-LSTM_S-8", datasplit, data_root, "PhaseMetrics/results")
     nruns = len(experiment_results)
     assert (nruns > 0)
