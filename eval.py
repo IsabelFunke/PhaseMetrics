@@ -6,6 +6,7 @@ import yaml
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, jaccard_score, \
     confusion_matrix, balanced_accuracy_score
 
+from .edit_score import calc_edit_score
 from .utils import EvalData, get_phase_segments
 
 # set OCTAVE_CHECK = False to avoid looking for Octave
@@ -107,7 +108,7 @@ def report_results(experiment, datasplit, data_root, results_root="PhaseMetrics/
                      ],
         "fps": fps,
     }
-    for metric in ["accuracy", "balanced_accuracy"]:
+    for metric in ["accuracy", "balanced_accuracy", "edit_score"]:
         report[metric] = summarize_videowise_metric(experiment_results, test_ids, nruns, metric)
     for metric in ["macro_precision", "macro_recall", "macro_f1", "macro_jaccard", "inflated_macro_f1"]:
         report[metric] = dict()
@@ -463,7 +464,8 @@ def calc_video_metrics(y_true, y_pred, nlabels):
         'macro_recall': {},
         'macro_f1': {},
         'macro_jaccard': {},
-        'inflated_macro_f1': {}  # harmonic mean over arithmetic means (see https://arxiv.org/pdf/1911.03347.pdf)
+        'inflated_macro_f1': {},  # harmonic mean over arithmetic means (see https://arxiv.org/pdf/1911.03347.pdf)
+        'edit_score': {},
     }
 
     labels = list(range(nlabels))
@@ -494,6 +496,8 @@ def calc_video_metrics(y_true, y_pred, nlabels):
         else:
             metrics['inflated_macro_f1'][nan_strategy] = \
                 (2 * macro_precision * macro_recall) / (macro_precision + macro_recall)
+
+    metrics['edit_score'] = calc_edit_score(y_true, y_pred)
 
     return metrics
 
