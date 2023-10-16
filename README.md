@@ -12,8 +12,8 @@ such as [TMRNet](https://github.com/YuemingJin/TMRNet/tree/main/code/eval/result
 
 ## Updates
 
-- Oct 2023: Compute **edit score** (previously proposed [here](https://doi.org/10.1007/978-3-319-46487-9_3) and 
-implemented [here](https://github.com/colincsl/TemporalConvolutionalNetworks)) as additional video-wise evaluation metric.
+- Oct 2023: Compute **edit score** and **F1@k** (previously proposed [here](https://doi.org/10.1007/978-3-319-46487-9_3) and 
+implemented [here](https://github.com/colincsl/TemporalConvolutionalNetworks)) as additional video-wise evaluation metrics.
 - Oct 2023: Added support for the [AutoLaparo](https://autolaparo.github.io/) dataset. 
 Relaxed metrics will only be computed on Cholec80.
 

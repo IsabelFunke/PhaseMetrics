@@ -13,10 +13,8 @@ from .utils import get_phase_segments
 
 
 def calc_edit_score(y_true, y_pred):
-    segments_true, _ = get_phase_segments(y_true)
-    segments_pred, _ = get_phase_segments(y_pred)
-    assert (segments_true == segment_labels(y_true).tolist())
-    assert (segments_pred == segment_labels(y_pred).tolist())
+    segments_true = segment_labels(y_true).tolist()
+    segments_pred = segment_labels(y_pred).tolist()
 
     if LEVENSHTEIN_FOUND is True:
         str_true = ''.join([str(s) for s in segments_true])
@@ -34,6 +32,31 @@ def calc_edit_score(y_true, y_pred):
     levenshtein_normalized = levenshtein / max(len(segments_pred), len(segments_true))
     assert (0 <= levenshtein_normalized <= 1)
     return 1 - levenshtein_normalized
+
+
+"""
+MIT License
+
+Copyright (c) 2016 Colin Lea
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.
+"""
 
 
 # from https://github.com/colincsl/TemporalConvolutionalNetworks/blob/master/code/metrics.py
@@ -67,4 +90,21 @@ def levenstein_(p, y, norm=False):
 def segment_labels(Yi):
     idxs = [0] + (np.nonzero(np.diff(Yi))[0]+1).tolist() + [len(Yi)]
     Yi_split = np.array([Yi[idxs[i]] for i in range(len(idxs)-1)])
+
+    # sanity check
+    phase_labels, _ = get_phase_segments(Yi)
+    assert (phase_labels == Yi_split.tolist())
+
     return Yi_split
+
+
+def segment_intervals(Yi):
+    idxs = [0] + (np.nonzero(np.diff(Yi))[0]+1).tolist() + [len(Yi)]
+    intervals = [(idxs[i],idxs[i+1]) for i in range(len(idxs)-1)]
+
+    # sanity check
+    _, phase_borders = get_phase_segments(Yi)
+    assert ([intervals[i][0] for i in range(len(intervals))] == phase_borders[:-1])
+    assert ([intervals[i][1] for i in range(len(intervals))] == phase_borders[1:])
+
+    return intervals
