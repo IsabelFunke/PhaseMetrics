@@ -131,6 +131,12 @@ class AutoLaparo(EvalData):
                 'val': ["{:02d}".format(i) for i in range(11, 15)],
                 'test': ["{:02d}".format(i) for i in range(15, 22)]
             }
+        elif datasplit == "14-7":
+            split = {
+                'train': ["{:02d}".format(i) for i in range(1, 15)],
+                'val': [],
+                'test': ["{:02d}".format(i) for i in range(15, 22)]
+            }
         else:
             raise ValueError("Unknown datasplit '{}'".format(datasplit))
 
