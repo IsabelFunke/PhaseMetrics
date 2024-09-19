@@ -433,9 +433,10 @@ def get_results_(predictions_file, targets, test_ids, nlabels, fps=1,
         y_true = np.asarray(targets[video_id])
 
         if y_pred.shape[0] == (y_true.shape[0] - 1):  # off by one
+            len_expected = y_true.shape[0]
             y_true = y_true[:-1]
             warnings.warn("Predictions for video {} have length {}, but expected length {}.".format(
-                video_id, y_pred.shape[0], y_true.shape[0]
+                video_id, y_pred.shape[0], len_expected
             ))
         assert y_pred.shape[0] == y_true.shape[0], \
             "Cannot compare predictions for video {} with length {} to ground truth annotation with length {}!".format(
