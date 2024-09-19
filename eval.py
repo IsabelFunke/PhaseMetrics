@@ -2,6 +2,7 @@ import argparse
 import os
 import numpy as np
 import yaml
+import warnings
 
 from sklearn.metrics import accuracy_score, precision_score, recall_score, f1_score, jaccard_score, \
     confusion_matrix, balanced_accuracy_score
@@ -430,6 +431,17 @@ def get_results_(predictions_file, targets, test_ids, nlabels, fps=1,
     for video_id in test_ids:
         y_pred = np.asarray(predictions_dict[video_id])
         y_true = np.asarray(targets[video_id])
+
+        if y_pred.shape[0] == (y_true.shape[0] - 1):  # off by one
+            y_true = y_true[:-1]
+            warnings.warn("Predictions for video {} have length {}, but expected length {}.".format(
+                video_id, y_pred.shape[0], y_true.shape[0]
+            ))
+        assert y_pred.shape[0] == y_true.shape[0], \
+            "Cannot compare predictions for video {} with length {} to ground truth annotation with length {}!".format(
+                video_id, y_pred.shape[0], y_true.shape[0]
+            )
+
         run_results[video_id] = calc_video_metrics(y_true, y_pred, nlabels)
         framewise_confusion_matrix += run_results[video_id]["confusion_matrix"]
 
