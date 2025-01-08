@@ -12,6 +12,14 @@ such as [TMRNet](https://github.com/YuemingJin/TMRNet/tree/main/code/eval/result
 
 ## Updates
 
+- Jan 2025: Added support for the 
+[SAR-RARP50](https://rdr.ucl.ac.uk/projects/SAR-RARP50_Segmentation_of_surgical_instrumentation_and_Action_Recognition_on_Robot-Assisted_Radical_Prostatectomy_Challenge/191091) dataset. 
+
+  Here, we assume a train-val-test split that uses the first 35 videos for training, the following 5 for validation,
+and the last 10 videos for testing. 
+To evaluate your predictions on SAR-RARP50, specify `--eval_data "SAR-RARP50" --datasplit "35-5-10" --fps 10`. 
+Further, we assume that `--data_root` points to the directory that contains SAR-RARP50's `video_*` folders.
+
 - Oct 2023: Compute **edit score** and **F1@k** (previously proposed [here](https://doi.org/10.1007/978-3-319-46487-9_3) and 
 implemented [here](https://github.com/colincsl/TemporalConvolutionalNetworks)) as additional video-wise evaluation metrics.
 - Oct 2023: Added support for the [AutoLaparo](https://autolaparo.github.io/) dataset. 

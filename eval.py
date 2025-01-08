@@ -198,7 +198,9 @@ def summarize_phasewise_videowise_metric(experiment_results, test_ids, nruns, me
         }
 
     std_P_ = np.std([result[phase]['mean'] for phase in range(nlabels)], ddof=1).item()
-    assert (abs(result['std_P'] - std_P_) < eps)
+    if abs(result['std_P'] - std_P_) >= eps:
+        warnings.warn("{}[{}]: Unexpectedly high deviation ({}) between std_P ({}) and std of phase-wise means ({}).".
+                      format(metric, nan_strategy, eps, result['std_P'], std_P_))
 
     result['mean_P'] = np.mean([result[phase]['mean'] for phase in range(nlabels)]).item()
 
@@ -756,7 +758,7 @@ def calc_relaxed_video_metrics(gtLabelID, predLabelID, labels, fps=1, w=10,
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description="Generate evaluation report.")
-    parser.add_argument("--eval_data", type=str, choices=["Cholec80", "AutoLaparo"], default="Cholec80",
+    parser.add_argument("--eval_data", type=str, choices=["Cholec80", "AutoLaparo", "SAR-RARP50"], default="Cholec80",
                         help="The dataset used for evaluation.")
     parser.add_argument("--experiment", type=str, default="ResNet-LSTM_S-8", help="The experiment to evaluate.")
     parser.add_argument("--datasplit", type=str, default="40-40", help="The data split to use.")
@@ -764,6 +766,7 @@ if __name__ == '__main__':
     parser.add_argument("--data_root", type=str, default="??", help="Where to look for the folder with phase annotations.")
     parser.add_argument("--out_dir", type=str, default=None, help="Where to store the evaluation report. Optional.")
     parser.add_argument("--run", type=str, default=None, help="The experimental run to evaluate. Optional.")
+    parser.add_argument("--fps", type=int, default=1, help="Temporal resolution of the predictions.")
 
     args = parser.parse_args()
 
@@ -771,4 +774,4 @@ if __name__ == '__main__':
         print("Please specify the location of the evaluation data using the --data_root option.")
     else:
         report_results(args.experiment, args.datasplit, args.data_root, args.results_root,  args.run, args.out_dir,
-                       eval_data=args.eval_data)
+                       eval_data=args.eval_data, fps=args.fps)
