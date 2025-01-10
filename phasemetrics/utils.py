@@ -2,11 +2,6 @@ import os
 import numpy as np
 import csv
 
-CHECK_VIDEO_LENGTHS = False
-# optional -- uncomment if you want to run get_targets with check_video_lengths=True
-# import cv2
-# CHECK_VIDEO_LENGTHS = True
-
 
 class EvalData:
     video_fps = None
@@ -20,7 +15,7 @@ class EvalData:
         raise NotImplementedError
 
     @classmethod
-    def get_targets(cls, video_ids, data_root, fps=1, check_video_lengths=CHECK_VIDEO_LENGTHS):
+    def get_targets(cls, video_ids, data_root, fps=1):
         raise NotImplementedError
 
     @staticmethod
@@ -82,7 +77,7 @@ class Cholec80(EvalData):
         return split
 
     @classmethod
-    def get_targets(cls, video_ids, data_root, fps=1, check_video_lengths=CHECK_VIDEO_LENGTHS):
+    def get_targets(cls, video_ids, data_root, fps=1):
         assert (fps <= cls.video_fps and cls.video_fps % fps == 0)
         video_step = cls.video_fps // fps
 
@@ -95,15 +90,6 @@ class Cholec80(EvalData):
             for row in reader:
                 anno_labels.append(cls.phase_map[row[1]])
             f.close()
-
-            if check_video_lengths:
-                video_file = "video{}".format(video_id) + cls.video_file_extension
-                cap = cv2.VideoCapture(os.path.join(data_root, "videos", video_file))
-                video_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-                if video_frames < len(anno_labels):
-                    print("video {}: found annotations for {} frames, but video contains only {} frames!".
-                          format(video_id, len(anno_labels), video_frames))
-                    anno_labels = anno_labels[:video_frames]
 
             targets[video_id] = anno_labels[::video_step]
 
@@ -145,7 +131,7 @@ class AutoLaparo(EvalData):
         return split
 
     @classmethod
-    def get_targets(cls, video_ids, data_root, fps=1, check_video_lengths=CHECK_VIDEO_LENGTHS):
+    def get_targets(cls, video_ids, data_root, fps=1):
         assert (fps == 1), "Phase annotations available only at 1 fps"
 
         targets = dict()
@@ -157,16 +143,6 @@ class AutoLaparo(EvalData):
             for row in reader:
                 anno_labels.append(cls.phase_map[row[1]])
             f.close()
-
-            if check_video_lengths:
-                video_file = "{}".format(video_id) + cls.video_file_extension
-                cap = cv2.VideoCapture(os.path.join(data_root, "videos", video_file))
-                video_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-                annotated_frames = len(anno_labels) * cls.video_fps
-                if video_frames < annotated_frames and (abs(video_frames - annotated_frames) >= cls.video_fps):
-                    print("video {}: found annotations for {} frames, but video contains only {} frames!".
-                          format(video_id, annotated_frames, video_frames))
-                    anno_labels = anno_labels[:(video_frames // cls.video_fps)]
 
             targets[video_id] = anno_labels
 
@@ -203,7 +179,7 @@ class SAR_RARP50(EvalData):
         return split
 
     @classmethod
-    def get_targets(cls, video_ids, data_root, fps=10, check_video_lengths=CHECK_VIDEO_LENGTHS):
+    def get_targets(cls, video_ids, data_root, fps=10):
         assert (fps <= cls.anno_fps and cls.anno_fps % fps == 0)
         anno_step = cls.anno_fps // fps
 
@@ -215,16 +191,6 @@ class SAR_RARP50(EvalData):
             for row in reader:
                 anno_labels.append(cls.phase_map[row[1]])
             f.close()
-
-            if check_video_lengths:
-                cap = cv2.VideoCapture(os.path.join(data_root, "video_{}".format(video_id), "video_left.avi"))
-                video_frames = int(cap.get(cv2.CAP_PROP_FRAME_COUNT))
-                anno_factor = int(cls.video_fps // cls.anno_fps)
-                annotated_frames = len(anno_labels) * anno_factor
-                if video_frames < annotated_frames and (abs(video_frames - annotated_frames) >= anno_factor):
-                    print("video {}: found annotations for {} frames, but video contains only {} frames!".
-                          format(video_id, annotated_frames, video_frames))
-                    anno_labels = anno_labels[:(video_frames // anno_factor)]
 
             targets[video_id] = anno_labels[::anno_step]
 

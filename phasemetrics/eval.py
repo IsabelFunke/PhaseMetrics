@@ -11,23 +11,6 @@ from .edit_score import calc_edit_score
 from .overlap_f1 import calc_overlap_f1
 from .utils import EvalData, get_phase_segments
 
-# set OCTAVE_CHECK = False to avoid looking for Octave
-OCTAVE_CHECK = True
-if OCTAVE_CHECK is True:
-    OCTAVE_PATH = "PhaseMetrics/matlab-eval"
-    OCTAVE_FOUND = True
-    try:
-        from oct2py import octave
-        octave.eval('disp("Octave found.")')
-        print("Looking for MATLAB Evaluate function...")
-        octave.addpath(OCTAVE_PATH)
-        octave.eval('help Evaluate')
-    except:
-        print("Error importing oct2py.octave... Will not be able to execute MATLAB evaluation code!")
-        OCTAVE_FOUND = False
-else:
-    OCTAVE_FOUND = False
-
 eps = 0.000001
 
 
@@ -69,7 +52,8 @@ def report_results(experiment, datasplit, data_root, results_root="PhaseMetrics/
     fps: int, optional
         The frequency (in frames per second) at which predictions were made. Defaults to 1.
     eval_data: str, optional
-        Specifies which dataset is used for evaluation. Valid choices are Cholec80 and AutoLaparo. Defaults to Cholec80.
+        Specifies which dataset is used for evaluation. Valid choices are Cholec80, AutoLaparo, and SAR-RARP50.
+        Defaults to Cholec80.
 
     Returns
     -------
@@ -135,7 +119,7 @@ def report_results(experiment, datasplit, data_root, results_root="PhaseMetrics/
 
     if eval_data.lower() == "cholec80":
         report.update(
-            summarize_relaxed_metrics(experiment_results, test_ids, nruns, nlabels, compare_to_orig=OCTAVE_FOUND is True)
+            summarize_relaxed_metrics(experiment_results, test_ids, nruns, nlabels)
         )
 
     yaml.safe_dump(report, stream=open(out_file, 'w'), default_flow_style=False)
@@ -191,10 +175,20 @@ def summarize_phasewise_videowise_metric(experiment_results, test_ids, nruns, me
         phase_results = all_results[:, :, phase]
         assert (phase_results.ndim == 2 and phase_results.shape[0] == nruns and phase_results.shape[1] == len(test_ids))
 
+        # catch corner cases where one phase is present in only a few test videos
+        mean_per_video = np.nanmean(phase_results, axis=0)
+        n_valid = np.sum(~np.isnan(mean_per_video))
+        if n_valid == 0:
+            _std_V_ = np.nan
+        elif n_valid == 1:
+            _std_V_ = 0
+        else:
+            _std_V_ = np.nanstd(mean_per_video, ddof=1).item()
+
         result[phase] = {
             'mean': np.nanmean(phase_results).item(),
-            'std_V': np.nanstd(np.nanmean(phase_results, axis=0), ddof=1).item(),
-            'std_R': np.std(np.nanmean(phase_results, axis=1), ddof=1).item() if nruns > 1 else np.nan
+            'std_V': _std_V_,
+            'std_R': np.nanstd(np.nanmean(phase_results, axis=1), ddof=1).item() if nruns > 1 else np.nan
         }
 
     std_P_ = np.std([result[phase]['mean'] for phase in range(nlabels)], ddof=1).item()
@@ -245,16 +239,29 @@ def summarize_framewise_metric(experiment_results, nruns, metric, nlabels):
         all_results = np.asarray([experiment_results[run]["framewise_{}".format(metric)] for run in range(nruns)])
         assert (all_results.ndim == 2 and all_results.shape[0] == nruns and all_results.shape[1] == nlabels)
 
-        result['mean'] = np.mean(all_results).item()
-        result['std_P'] = np.std(np.mean(all_results, axis=0), ddof=1).item()
-        result['std_R'] = np.std(np.mean(all_results, axis=1), ddof=1).item() if nruns > 1 else np.nan
+        if metric == 'precision':
+            # NaN values can occur in case that a phase is not predicted in any of the videos
+            result['mean'] = np.nanmean(all_results).item()
+            result['std_P'] = np.std(np.nanmean(all_results, axis=0), ddof=1).item()
+            result['std_R'] = np.std(np.nanmean(all_results, axis=1), ddof=1).item() if nruns > 1 else np.nan
 
-        for phase in range(nlabels):
-            _results = all_results[:, phase]
-            result[phase] = {
-                'mean': np.mean(_results).item(),
-                'std_R': np.std(_results, ddof=1).item() if nruns > 1 else np.nan
-            }
+            for phase in range(nlabels):
+                _results = all_results[:, phase]
+                result[phase] = {
+                    'mean': np.nanmean(_results).item(),
+                    'std_R': np.nanstd(_results, ddof=1).item() if nruns > 1 else np.nan
+                }
+        else:
+            result['mean'] = np.mean(all_results).item()
+            result['std_P'] = np.std(np.mean(all_results, axis=0), ddof=1).item()
+            result['std_R'] = np.std(np.mean(all_results, axis=1), ddof=1).item() if nruns > 1 else np.nan
+
+            for phase in range(nlabels):
+                _results = all_results[:, phase]
+                result[phase] = {
+                    'mean': np.mean(_results).item(),
+                    'std_R': np.std(_results, ddof=1).item() if nruns > 1 else np.nan
+                }
     else:  # metric == "accuracy"
         all_results = np.asarray([experiment_results[run]["framewise_accuracy"] for run in range(nruns)])
         assert (all_results.ndim == 1 and all_results.shape[0] == nruns)
@@ -265,15 +272,7 @@ def summarize_framewise_metric(experiment_results, nruns, metric, nlabels):
     return result
 
 
-def summarize_relaxed_metrics(experiment_results, test_ids, nruns, nlabels, compare_to_orig=True):
-    if compare_to_orig is True:
-        if nruns > 1:
-            print("Summarization of relaxed metrics was implemented for one run only. "
-                  "Cannot compare when summarizing more than one run.")
-            compare_to_orig = False
-        else:
-            octave.addpath(OCTAVE_PATH)
-
+def summarize_relaxed_metrics(experiment_results, test_ids, nruns, nlabels):
     result = dict()
 
     for metric in ["relaxed_precision", "relaxed_recall", "relaxed_jaccard"]:
@@ -306,26 +305,6 @@ def summarize_relaxed_metrics(experiment_results, test_ids, nruns, nlabels, comp
         'std_V': np.std(np.mean(all_results, axis=0), ddof=1).item(),
         'std_R': np.std(np.mean(all_results, axis=1), ddof=1).item() if nruns > 1 else np.nan
     }
-
-    if compare_to_orig is True:  # compare to original matlab implementation
-        jaccard_in = np.asarray([experiment_results[0][video_id]["relaxed_jaccard"] for video_id in test_ids]).transpose()
-        precision_in = np.asarray([experiment_results[0][video_id]["relaxed_precision"] for video_id in test_ids]).transpose()
-        recall_in = np.asarray([experiment_results[0][video_id]["relaxed_recall"] for video_id in test_ids]).transpose()
-        for mat in [jaccard_in, precision_in, recall_in]:
-            assert (mat.ndim == 2 and mat.shape[0] == nlabels and mat.shape[1] == len(test_ids))
-        accuracy_in = [experiment_results[0][video_id]["relaxed_accuracy"] for video_id in test_ids]
-
-        meanJacc_orig, stdJacc_orig, meanAcc_orig, stdAcc_orig, meanPrec_orig, stdPrec_orig, meanRec_orig, stdRec_orig \
-            = octave.feval('Summarize', accuracy_in, jaccard_in, precision_in, recall_in, nout=8)
-
-        assert (abs(meanJacc_orig - result["relaxed_jaccard"]["mean_P"]) < eps)
-        assert (abs(stdJacc_orig - result["relaxed_jaccard"]["std_P"]) < eps)
-        assert (abs(meanPrec_orig - result["relaxed_precision"]["mean_P"]) < eps)
-        assert (abs(stdPrec_orig - result["relaxed_precision"]["std_P"]) < eps)
-        assert (abs(meanRec_orig - result["relaxed_recall"]["mean_P"]) < eps)
-        assert (abs(stdRec_orig - result["relaxed_recall"]["std_P"]) < eps)
-        assert (abs(meanAcc_orig - result["relaxed_accuracy"]["mean"]) < eps)
-        assert (abs(stdAcc_orig - result["relaxed_accuracy"]["std_V"]) < eps)
 
     return result
 
@@ -450,7 +429,6 @@ def get_results_(predictions_file, targets, test_ids, nlabels, fps=1,
 
         if compute_relaxed_metrics is True:
             relaxed_metrics = calc_relaxed_video_metrics(y_true, y_pred, list(range(nlabels)), fps, w=10,
-                                                         compare_to_orig=OCTAVE_FOUND is True,
                                                          reproduce_bug=True, clip_results=True)
             for metric in relaxed_metrics:
                 run_results[video_id]["relaxed_{}".format(metric)] = relaxed_metrics[metric]
@@ -631,13 +609,7 @@ def calc_conf_mat_metrics(confusion_matrix, nlabels):
 
 
 # re-implementation based on https://github.com/YuemingJin/TMRNet/tree/main/code/eval/result/matlab-eval
-def calc_relaxed_video_metrics(gtLabelID, predLabelID, labels, fps=1, w=10,
-                               compare_to_orig=True, reproduce_bug=True, clip_results=True):
-    if compare_to_orig is True:
-        assert (w == 10)
-        assert (reproduce_bug is True)
-        octave.addpath(OCTAVE_PATH)
-
+def calc_relaxed_video_metrics(gtLabelID, predLabelID, labels, fps=1, w=10, reproduce_bug=True, clip_results=True):
     oriT = w * fps  # relaxed boundary
 
     jaccard, prec, rec = [], [], []
@@ -732,16 +704,6 @@ def calc_relaxed_video_metrics(gtLabelID, predLabelID, labels, fps=1, w=10,
     rec = np.asarray(rec)
     jaccard = np.asarray(jaccard)
 
-    if compare_to_orig is True:  # compare to original matlab implementation
-        jaccard_orig, prec_orig, rec_orig, acc_orig = octave.feval('Evaluate', gtLabelID + 1, predLabelID + 1, fps, nout=4)
-        for reimpl, orig in [(jaccard, jaccard_orig), (prec, prec_orig), (rec, rec_orig)]:
-            orig = orig.squeeze()
-            orig[orig == np.inf] = np.nan  # catch deviations due to division by zero
-            diff = np.abs(reimpl * 100 - orig)
-            is_equal = np.logical_or(np.isnan(diff), diff < eps)
-            assert (np.all(is_equal))
-        assert (acc * 100 == acc_orig)
-
     if clip_results:
         prec = np.clip(prec, 0, 1)
         rec = np.clip(rec, 0, 1)
@@ -756,22 +718,33 @@ def calc_relaxed_video_metrics(gtLabelID, predLabelID, labels, fps=1, w=10,
     return metrics
 
 
-if __name__ == '__main__':
+def main():
     parser = argparse.ArgumentParser(description="Generate evaluation report.")
     parser.add_argument("--eval_data", type=str, choices=["Cholec80", "AutoLaparo", "SAR-RARP50"], default="Cholec80",
                         help="The dataset used for evaluation.")
-    parser.add_argument("--experiment", type=str, default="ResNet-LSTM_S-8", help="The experiment to evaluate.")
-    parser.add_argument("--datasplit", type=str, default="40-40", help="The data split to use.")
-    parser.add_argument("--results_root", type=str, default="PhaseMetrics/results", help="Where to look for the predictions.")
-    parser.add_argument("--data_root", type=str, default="??", help="Where to look for the folder with phase annotations.")
+    parser.add_argument("--experiment", type=str, required=True, help="The experiment to evaluate.")
+    parser.add_argument("--datasplit", type=str, default="40-40",
+                        help="The data split to use. "
+                             "For Cholec80, known data splits are 32-8-40, 40-40, 40-20-20, and 40-8-32. "
+                             "For AutoLaparo, known data splits are 10-4-7 and 14-7. "
+                             "For SAR-RARP50, known data splits are 35-5-10. ")
+    parser.add_argument("--results_root", type=str, required=True,
+                        help="Where to look for the predictions, stored at <results_root/experiment/datasplit>.")
+    parser.add_argument("--data_root", type=str, required=True,
+                        help="Where to look for the folder with phase annotations. "
+                             "For Cholec80, the folder at 'data_root' is supposed to contain Cholec80's 'phase_annotations' folder. "
+                             "For AutoLaparo, it is supposed to contain AutoLaparo's 'labels' folder. "
+                             "For SAR-RARP50, it is supposed to contain SAR-RARP50's 'video_*' folders. ")
     parser.add_argument("--out_dir", type=str, default=None, help="Where to store the evaluation report. Optional.")
     parser.add_argument("--run", type=str, default=None, help="The experimental run to evaluate. Optional.")
-    parser.add_argument("--fps", type=int, default=1, help="Temporal resolution of the predictions.")
+    parser.add_argument("--fps", type=int, default=1,
+                        help="Temporal resolution of the predictions. Should be set to 10 on SAR-RARP50.")
 
     args = parser.parse_args()
 
-    if args.data_root == '??':
-        print("Please specify the location of the evaluation data using the --data_root option.")
-    else:
-        report_results(args.experiment, args.datasplit, args.data_root, args.results_root,  args.run, args.out_dir,
-                       eval_data=args.eval_data, fps=args.fps)
+    report_results(args.experiment, args.datasplit, args.data_root, args.results_root,  args.run, args.out_dir,
+                   eval_data=args.eval_data, fps=args.fps)
+
+
+if __name__ == '__main__':
+    main()
