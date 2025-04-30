@@ -26,6 +26,10 @@ class EvalData:
             return AutoLaparo
         elif name.lower().replace('-', '') == "sarrarp50":
             return SAR_RARP50
+        elif "multibypass140" in name.lower() and "steps" in name.lower():
+            return MultiBypass140Steps
+        elif "multibypass140" in name.lower() and "phases" in name.lower():
+            return MultiBypass140Phases
         else:
             raise ValueError("Unknown evaluation dataset '{}'.".format(name))
 
@@ -195,6 +199,101 @@ class SAR_RARP50(EvalData):
             targets[video_id] = anno_labels[::anno_step]
 
         return targets
+
+
+class MultiBypass140Steps(EvalData):
+    video_fps = 25
+    video_file_extension = ".mp4"
+    num_phases = 46
+    phase_labels = list(range(num_phases))
+
+    phase_map = dict({str(i): i for i in phase_labels})
+    phase_map['-1'] = -1
+    phase_map['38'] = -1  # annotated in only one video
+
+    @classmethod
+    def get_datasplit(cls, datasplit):
+        split = None
+        if datasplit.startswith("camma_"):
+            try:
+                split_id = int(datasplit.split("camma_")[-1])
+            except:
+                split_id = None
+            if (split_id is not None) and (0 <= split_id < 5):
+                # as defined at https://github.com/CAMMA-public/MultiBypass140
+                if split_id == 0:
+                    split = {
+                        'test': [
+                            'BBP02', 'BBP04', 'BBP10', 'BBP11', 'BBP16', 'BBP20', 'BBP21', 'BBP29', 'BBP32', 'BBP33',
+                            'BBP34', 'BBP37', 'BBP39', 'BBP45', 'BBP54', 'BBP55', 'BBP58', 'BBP62', 'BBP66', 'BBP70',
+                            'SBP02', 'SBP06', 'SBP12', 'SBP13', 'SBP16', 'SBP21', 'SBP24', 'SBP25', 'SBP26', 'SBP30',
+                            'SBP32', 'SBP38', 'SBP46', 'SBP51', 'SBP52', 'SBP58', 'SBP59', 'SBP66', 'SBP68', 'SBP70'
+                        ],
+                        'train': [
+                            'BBP01', 'BBP05', 'BBP06', 'BBP07', 'BBP08', 'BBP09', 'BBP13', 'BBP14', 'BBP15', 'BBP18',
+                            'BBP19', 'BBP22', 'BBP23', 'BBP24', 'BBP26', 'BBP30', 'BBP31', 'BBP36', 'BBP38', 'BBP40',
+                            'BBP41', 'BBP42', 'BBP43', 'BBP44', 'BBP46', 'BBP47', 'BBP48', 'BBP50', 'BBP51', 'BBP52',
+                            'BBP53', 'BBP57', 'BBP59', 'BBP60', 'BBP61', 'BBP63', 'BBP64', 'BBP65', 'BBP67', 'BBP68',
+                            'SBP01', 'SBP03', 'SBP04', 'SBP05', 'SBP07', 'SBP08', 'SBP10', 'SBP11', 'SBP14', 'SBP15',
+                            'SBP17', 'SBP18', 'SBP19', 'SBP22', 'SBP23', 'SBP27', 'SBP28', 'SBP29', 'SBP34', 'SBP35',
+                            'SBP36', 'SBP37', 'SBP39', 'SBP40', 'SBP42', 'SBP44', 'SBP45', 'SBP47', 'SBP48', 'SBP49',
+                            'SBP53', 'SBP54', 'SBP56', 'SBP57', 'SBP62', 'SBP63', 'SBP64', 'SBP65', 'SBP67', 'SBP69'
+                        ],
+                        'val': [
+                            'BBP03', 'BBP12', 'BBP17', 'BBP25', 'BBP27', 'BBP28', 'BBP35', 'BBP49', 'BBP56', 'BBP69',
+                            'SBP09', 'SBP20', 'SBP31', 'SBP33', 'SBP41', 'SBP43', 'SBP50', 'SBP55', 'SBP60', 'SBP61'
+                        ]
+                    }
+                elif split_id == 1:
+                    pass
+                elif split_id == 2:
+                    pass
+                elif split_id == 3:
+                    pass
+                elif split_id == 4:
+                    pass
+
+        if split is None:
+            raise ValueError("Unknown datasplit '{}'".format(datasplit))
+        else:
+            return split
+
+    @classmethod
+    def get_targets(cls, video_ids, data_root, fps=1):
+        assert (fps <= cls.video_fps and cls.video_fps % fps == 0)
+        video_step = cls.video_fps // fps
+
+        targets = dict()
+        for video_id in video_ids:
+            anno_labels = []
+            f = open(os.path.join(data_root, "MultiBypass140", "labels", "csv", "{}.csv".format(video_id)), "r")
+            reader = csv.reader(f, delimiter=',')
+            next(reader, None)  # skip first row
+            for row in reader:
+                label = cls.get_label(row)
+                if label != '-1':
+                    anno_labels.append(cls.phase_map[label])
+            f.close()
+
+            targets[video_id] = anno_labels[::video_step]
+
+        return targets
+
+    @classmethod
+    def get_label(cls, row):
+        return row[2]
+
+
+class MultiBypass140Phases(MultiBypass140Steps):
+    num_phases = 12
+    phase_labels = list(range(num_phases))
+
+    phase_map = dict({str(i): i for i in phase_labels})
+    phase_map['-1'] = -1
+
+    @classmethod
+    def get_label(cls, row):
+        return row[1]
 
 
 def get_phase_segments(y_true):

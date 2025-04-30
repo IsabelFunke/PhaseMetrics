@@ -14,8 +14,8 @@ from .utils import EvalData, get_phase_segments
 eps = 0.000001
 
 
-def report_results(experiment, datasplit, data_root, results_root="PhaseMetrics/results", run=None,
-                   out_dir=None, force_overwrite=False, fps=1, eval_data="Cholec80"):
+def report_results(experiment, datasplit, data_root, results_root="PhaseMetrics/results", run=None, out_dir=None,
+                   force_overwrite=False, fps=1, tolerate_slighly_unequal_lengths=False, eval_data="Cholec80"):
     """ Generate evaluation report.
 
     Predictions are expected to be found in 'predictions.yaml' files,
@@ -82,7 +82,9 @@ def report_results(experiment, datasplit, data_root, results_root="PhaseMetrics/
     eval_dataset = EvalData.get_dataset(eval_data)
     nlabels = eval_dataset.num_phases
     test_ids = eval_dataset.get_datasplit(datasplit)['test']
-    experiment_results = get_results(experiment, datasplit, data_root, results_root, run, fps, eval_data=eval_data)
+    experiment_results = get_results(
+        experiment, datasplit, data_root, results_root, run, fps, tolerate_slighly_unequal_lengths, eval_data=eval_data
+    )
     nruns = len(experiment_results)
     assert (nruns > 0)
 
@@ -166,7 +168,7 @@ def summarize_phasewise_videowise_metric(experiment_results, test_ids, nruns, me
 
     result['mean'] = np.nanmean(all_results).item()
     result['std_V'] = np.std(np.nanmean(all_results, axis=(0, 2)), ddof=1).item()
-    result['std_P'] = np.std(np.nanmean(all_results, axis=(0, 1)), ddof=1).item()
+    result['std_P'] = np.nanstd(np.nanmean(all_results, axis=(0, 1)), ddof=1).item()
     result['std_R'] = np.std(np.nanmean(all_results, axis=(1, 2)), ddof=1).item()
 
     # phasewise results
@@ -196,7 +198,7 @@ def summarize_phasewise_videowise_metric(experiment_results, test_ids, nruns, me
         warnings.warn("{}[{}]: Unexpectedly high deviation ({}) between std_P ({}) and std of phase-wise means ({}).".
                       format(metric, nan_strategy, eps, result['std_P'], std_P_))
 
-    result['mean_P'] = np.mean([result[phase]['mean'] for phase in range(nlabels)]).item()
+    result['mean_P'] = np.nanmean([result[phase]['mean'] for phase in range(nlabels)]).item()
 
     return result
 
@@ -239,29 +241,17 @@ def summarize_framewise_metric(experiment_results, nruns, metric, nlabels):
         all_results = np.asarray([experiment_results[run]["framewise_{}".format(metric)] for run in range(nruns)])
         assert (all_results.ndim == 2 and all_results.shape[0] == nruns and all_results.shape[1] == nlabels)
 
-        if metric == 'precision':
-            # NaN values can occur in case that a phase is not predicted in any of the videos
-            result['mean'] = np.nanmean(all_results).item()
-            result['std_P'] = np.std(np.nanmean(all_results, axis=0), ddof=1).item()
-            result['std_R'] = np.std(np.nanmean(all_results, axis=1), ddof=1).item() if nruns > 1 else np.nan
+        # NaN values can occur in case that a phase is not predicted in any of the videos
+        result['mean'] = np.nanmean(all_results).item()
+        result['std_P'] = np.nanstd(np.nanmean(all_results, axis=0), ddof=1).item()
+        result['std_R'] = np.std(np.nanmean(all_results, axis=1), ddof=1).item() if nruns > 1 else np.nan
 
-            for phase in range(nlabels):
-                _results = all_results[:, phase]
-                result[phase] = {
-                    'mean': np.nanmean(_results).item(),
-                    'std_R': np.nanstd(_results, ddof=1).item() if nruns > 1 else np.nan
-                }
-        else:
-            result['mean'] = np.mean(all_results).item()
-            result['std_P'] = np.std(np.mean(all_results, axis=0), ddof=1).item()
-            result['std_R'] = np.std(np.mean(all_results, axis=1), ddof=1).item() if nruns > 1 else np.nan
-
-            for phase in range(nlabels):
-                _results = all_results[:, phase]
-                result[phase] = {
-                    'mean': np.mean(_results).item(),
-                    'std_R': np.std(_results, ddof=1).item() if nruns > 1 else np.nan
-                }
+        for phase in range(nlabels):
+            _results = all_results[:, phase]
+            result[phase] = {
+                'mean': np.nanmean(_results).item(),
+                'std_R': np.nanstd(_results, ddof=1).item() if nruns > 1 else np.nan
+            }
     else:  # metric == "accuracy"
         all_results = np.asarray([experiment_results[run]["framewise_accuracy"] for run in range(nruns)])
         assert (all_results.ndim == 1 and all_results.shape[0] == nruns)
@@ -310,7 +300,7 @@ def summarize_relaxed_metrics(experiment_results, test_ids, nruns, nlabels):
 
 
 def get_results(experiment, datasplit, data_root, results_root="PhaseMetrics/results", run=None, fps=1,
-                return_conf_mat=False, eval_data="Cholec80"):
+                tolerate_slighly_unequal_lengths=False, return_conf_mat=False, eval_data="Cholec80"):
     """ Calculate video-wise and frame-wise evaluation results.
 
     Predictions are expected to be found in 'predictions.yaml' files,
@@ -380,14 +370,14 @@ def get_results(experiment, datasplit, data_root, results_root="PhaseMetrics/res
 
         if return_conf_mat:
             run_results, conf_mat = get_results_(
-                predictions_file, targets, test_ids, nlabels, fps, return_conf_mat=True,
-                compute_relaxed_metrics=compute_relaxed_metrics
+                predictions_file, targets, test_ids, nlabels, fps, tolerate_slighly_unequal_lengths,
+                return_conf_mat=True, compute_relaxed_metrics=compute_relaxed_metrics
             )
             confusion_matrix += conf_mat
         else:
             run_results = get_results_(
-                predictions_file, targets, test_ids, nlabels, fps, return_conf_mat=False,
-                compute_relaxed_metrics=compute_relaxed_metrics
+                predictions_file, targets, test_ids, nlabels, fps, tolerate_slighly_unequal_lengths,
+                return_conf_mat=False, compute_relaxed_metrics=compute_relaxed_metrics
             )
         run_results["run"] = (cnt, run_dir)
 
@@ -402,7 +392,7 @@ def get_results(experiment, datasplit, data_root, results_root="PhaseMetrics/res
         return experiment_results
 
 
-def get_results_(predictions_file, targets, test_ids, nlabels, fps=1,
+def get_results_(predictions_file, targets, test_ids, nlabels, fps=1, tolerate_slighly_unequal_lengths=False,
                  return_conf_mat=False, compute_relaxed_metrics=True):
     predictions_dict = yaml.safe_load(open(predictions_file))
     assert (predictions_dict['fps'] == fps)
@@ -413,12 +403,15 @@ def get_results_(predictions_file, targets, test_ids, nlabels, fps=1,
         y_pred = np.asarray(predictions_dict[video_id])
         y_true = np.asarray(targets[video_id])
 
-        if y_pred.shape[0] == (y_true.shape[0] - 1):  # off by one
+        if tolerate_slighly_unequal_lengths and \
+                (y_pred.shape[0] < y_true.shape[0]) and (y_pred.shape[0] >= y_true.shape[0] - 2 * fps):
             len_expected = y_true.shape[0]
-            y_true = y_true[:-1]
+            len_pred = y_pred.shape[0]
+            y_true = y_true[:len_pred]
             warnings.warn("Predictions for video {} have length {}, but expected length {}.".format(
-                video_id, y_pred.shape[0], len_expected
+                video_id, len_pred, len_expected
             ))
+
         assert y_pred.shape[0] == y_true.shape[0], \
             "Cannot compare predictions for video {} with length {} to ground truth annotation with length {}!".format(
                 video_id, y_pred.shape[0], y_true.shape[0]
@@ -720,31 +713,38 @@ def calc_relaxed_video_metrics(gtLabelID, predLabelID, labels, fps=1, w=10, repr
 
 def main():
     parser = argparse.ArgumentParser(description="Generate evaluation report.")
-    parser.add_argument("--eval_data", type=str, choices=["Cholec80", "AutoLaparo", "SAR-RARP50"], default="Cholec80",
-                        help="The dataset used for evaluation.")
+    parser.add_argument("--eval_data", type=str,
+                        choices=["Cholec80", "AutoLaparo", "SAR-RARP50", "MultiBypass140-Steps", "MultiBypass140-Phases"],
+                        default="Cholec80", help="The dataset used for evaluation.")
     parser.add_argument("--experiment", type=str, required=True, help="The experiment to evaluate.")
     parser.add_argument("--datasplit", type=str, default="40-40",
                         help="The data split to use. "
                              "For Cholec80, known data splits are 32-8-40, 40-40, 40-20-20, and 40-8-32. "
                              "For AutoLaparo, known data splits are 10-4-7 and 14-7. "
-                             "For SAR-RARP50, known data splits are 35-5-10. ")
+                             "For SAR-RARP50, known data splits are 35-5-10. "
+                             "For MultiBypass140, the known data split is 'camma_0'. ")
     parser.add_argument("--results_root", type=str, required=True,
                         help="Where to look for the predictions, stored at <results_root/experiment/datasplit>.")
     parser.add_argument("--data_root", type=str, required=True,
                         help="Where to look for the folder with phase annotations. "
                              "For Cholec80, the folder at 'data_root' is supposed to contain Cholec80's 'phase_annotations' folder. "
                              "For AutoLaparo, it is supposed to contain AutoLaparo's 'labels' folder. "
-                             "For SAR-RARP50, it is supposed to contain SAR-RARP50's 'video_*' folders. ")
+                             "For SAR-RARP50, it is supposed to contain SAR-RARP50's 'video_*' folders. "
+                             "For MultiBypass140, it is supposed to contain the MultiBypass140 repository. ")
     parser.add_argument("--out_dir", type=str, default=None, help="Where to store the evaluation report. Optional.")
     parser.add_argument("--run", type=str, default=None, help="The experimental run to evaluate. Optional.")
     parser.add_argument("--fps", type=int, default=1,
                         help="Temporal resolution of the predictions. Should be set to 10 on SAR-RARP50.")
+    parser.add_argument("--tolerate_slighly_unequal_lengths", action='store_true',
+                        help="If this flag is set, the script will tolerate predicted sequences that are "
+                             "up to 2 * <fps> shorter than the ground truth.")
 
     args = parser.parse_args()
 
-    report_results(args.experiment, args.datasplit, args.data_root, args.results_root,  args.run, args.out_dir,
-                   eval_data=args.eval_data, fps=args.fps)
-
+    report_results(
+        args.experiment, args.datasplit, args.data_root, args.results_root, args.run, args.out_dir,
+        eval_data=args.eval_data, fps=args.fps, tolerate_slighly_unequal_lengths=args.tolerate_slighly_unequal_lengths
+    )
 
 if __name__ == '__main__':
     main()

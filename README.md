@@ -14,6 +14,11 @@ These metrics include:
 - For Cholec80: A Python implementation of the **relaxed** evaluation metrics, which were used in many recent 
 publications, such as [TMRNet](https://github.com/YuemingJin/TMRNet/tree/main/code/eval/result/matlab-eval).
 
+## MultiBypass140
+
+This branch contains adjustments to evaluate on the MultiBypass140 benchmark, considering either steps or phases.
+Before running the evaluation script, you may need to create the .csv annotation files at `MultiBypass140/labels/csv`
+by running `create_helper_files.py`. Please adjust the `ROOT_DIR` constant in `create_helper_files.py` if necessary.
 
 ## Reference paper
 
