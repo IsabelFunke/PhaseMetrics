@@ -15,7 +15,9 @@ eps = 0.000001
 
 
 def report_results(experiment, datasplit, data_root, results_root="PhaseMetrics/results", run=None, out_dir=None,
-                   force_overwrite=False, fps=1, tolerate_slighly_unequal_lengths=False, eval_data="Cholec80"):
+                   force_overwrite=False, fps=1,
+                   tolerate_slighly_unequal_lengths=False, ignore_step_38=False,
+                   eval_data="Cholec80"):
     """ Generate evaluation report.
 
     Predictions are expected to be found in 'predictions.yaml' files,
@@ -79,11 +81,18 @@ def report_results(experiment, datasplit, data_root, results_root="PhaseMetrics/
             report = yaml.safe_load(open(out_file))
             return report
 
+    compute_relaxed_metrics = eval_data.lower() == "cholec80"  # defined only for Cholec80
     eval_dataset = EvalData.get_dataset(eval_data)
-    nlabels = eval_dataset.num_phases
+    labels = eval_dataset.phase_labels
+    if ignore_step_38:
+        assert labels[38] == 38
+        del labels[38]
     test_ids = eval_dataset.get_datasplit(datasplit)['test']
+
     experiment_results = get_results(
-        experiment, datasplit, data_root, results_root, run, fps, tolerate_slighly_unequal_lengths, eval_data=eval_data
+        experiment, datasplit, test_ids, labels, eval_dataset, data_root, results_root, run, fps,
+        compute_relaxed_metrics=compute_relaxed_metrics,
+        tolerate_slighly_unequal_lengths=tolerate_slighly_unequal_lengths, ignore_step_38=ignore_step_38,
     )
     nruns = len(experiment_results)
     assert (nruns > 0)
@@ -109,19 +118,19 @@ def report_results(experiment, datasplit, data_root, results_root="PhaseMetrics/
         report[metric] = dict()
         for nan_strategy in ["A", "B"]:
             report[metric][nan_strategy] =  \
-                summarize_phasewise_videowise_metric(experiment_results, test_ids, nruns, metric, nlabels, nan_strategy)
+                summarize_phasewise_videowise_metric(experiment_results, test_ids, nruns, metric, labels, nan_strategy)
 
     report["inflated_macro_f1_upper_bound"] = dict()
     for nan_strategy in ["A", "B"]:
         report["inflated_macro_f1_upper_bound"][nan_strategy] = \
-            calculate_f1_upper_bound(experiment_results, test_ids, nruns, nlabels, nan_strategy)
+            calculate_f1_upper_bound(experiment_results, test_ids, nruns, labels, nan_strategy)
 
     for metric in ["accuracy", "precision", "recall", "f1", "jaccard"]:
-        report["framewise_{}".format(metric)] = summarize_framewise_metric(experiment_results, nruns, metric, nlabels)
+        report["framewise_{}".format(metric)] = summarize_framewise_metric(experiment_results, nruns, metric, labels)
 
     if eval_data.lower() == "cholec80":
         report.update(
-            summarize_relaxed_metrics(experiment_results, test_ids, nruns, nlabels)
+            summarize_relaxed_metrics(experiment_results, test_ids, nruns, len(labels))
         )
 
     yaml.safe_dump(report, stream=open(out_file, 'w'), default_flow_style=False)
@@ -150,7 +159,8 @@ def summarize_videowise_metric(experiment_results, test_ids, nruns, metric, nan_
     }
 
 
-def summarize_phasewise_videowise_metric(experiment_results, test_ids, nruns, metric, nlabels, nan_strategy=None):
+def summarize_phasewise_videowise_metric(experiment_results, test_ids, nruns, metric, labels, nan_strategy=None):
+    nlabels = len(labels)
     result = dict()
 
     if nan_strategy is None:
@@ -173,8 +183,8 @@ def summarize_phasewise_videowise_metric(experiment_results, test_ids, nruns, me
 
     # phasewise results
 
-    for phase in range(nlabels):
-        phase_results = all_results[:, :, phase]
+    for idx in range(nlabels):
+        phase_results = all_results[:, :, idx]
         assert (phase_results.ndim == 2 and phase_results.shape[0] == nruns and phase_results.shape[1] == len(test_ids))
 
         # catch corner cases where one phase is present in only a few test videos
@@ -187,23 +197,24 @@ def summarize_phasewise_videowise_metric(experiment_results, test_ids, nruns, me
         else:
             _std_V_ = np.nanstd(mean_per_video, ddof=1).item()
 
-        result[phase] = {
+        result[labels[idx]] = {
             'mean': np.nanmean(phase_results).item(),
             'std_V': _std_V_,
             'std_R': np.nanstd(np.nanmean(phase_results, axis=1), ddof=1).item() if nruns > 1 else np.nan
         }
 
-    std_P_ = np.std([result[phase]['mean'] for phase in range(nlabels)], ddof=1).item()
+    std_P_ = np.std([result[phase]['mean'] for phase in labels], ddof=1).item()
     if abs(result['std_P'] - std_P_) >= eps:
         warnings.warn("{}[{}]: Unexpectedly high deviation ({}) between std_P ({}) and std of phase-wise means ({}).".
                       format(metric, nan_strategy, eps, result['std_P'], std_P_))
 
-    result['mean_P'] = np.nanmean([result[phase]['mean'] for phase in range(nlabels)]).item()
+    result['mean_P'] = np.nanmean([result[phase]['mean'] for phase in labels]).item()
 
     return result
 
 
-def calculate_f1_upper_bound(experiment_results, test_ids, nruns, nlabels, nan_strategy=None):
+def calculate_f1_upper_bound(experiment_results, test_ids, nruns, labels, nan_strategy=None):
+    nlabels = len(labels)
     result = dict()
 
     precision_scores = np.asarray(
@@ -235,9 +246,10 @@ def calculate_f1_upper_bound(experiment_results, test_ids, nruns, nlabels, nan_s
     return result
 
 
-def summarize_framewise_metric(experiment_results, nruns, metric, nlabels):
+def summarize_framewise_metric(experiment_results, nruns, metric, labels):
     result = dict()
     if metric != "accuracy":
+        nlabels = len(labels)
         all_results = np.asarray([experiment_results[run]["framewise_{}".format(metric)] for run in range(nruns)])
         assert (all_results.ndim == 2 and all_results.shape[0] == nruns and all_results.shape[1] == nlabels)
 
@@ -246,9 +258,9 @@ def summarize_framewise_metric(experiment_results, nruns, metric, nlabels):
         result['std_P'] = np.nanstd(np.nanmean(all_results, axis=0), ddof=1).item()
         result['std_R'] = np.std(np.nanmean(all_results, axis=1), ddof=1).item() if nruns > 1 else np.nan
 
-        for phase in range(nlabels):
-            _results = all_results[:, phase]
-            result[phase] = {
+        for idx in range(nlabels):
+            _results = all_results[:, idx]
+            result[labels[idx]] = {
                 'mean': np.nanmean(_results).item(),
                 'std_R': np.nanstd(_results, ddof=1).item() if nruns > 1 else np.nan
             }
@@ -299,8 +311,9 @@ def summarize_relaxed_metrics(experiment_results, test_ids, nruns, nlabels):
     return result
 
 
-def get_results(experiment, datasplit, data_root, results_root="PhaseMetrics/results", run=None, fps=1,
-                tolerate_slighly_unequal_lengths=False, return_conf_mat=False, eval_data="Cholec80"):
+def get_results(experiment, datasplit, test_ids, labels, eval_dataset, data_root, results_root="PhaseMetrics/results",
+                run=None, fps=1, compute_relaxed_metrics=False,
+                tolerate_slighly_unequal_lengths=False, ignore_step_38=False, return_conf_mat=False):
     """ Calculate video-wise and frame-wise evaluation results.
 
     Predictions are expected to be found in 'predictions.yaml' files,
@@ -336,11 +349,8 @@ def get_results(experiment, datasplit, data_root, results_root="PhaseMetrics/res
         over all experimental runs, is returned in addition.
     """
 
-    eval_dataset = EvalData.get_dataset(eval_data)
-    compute_relaxed_metrics = eval_data.lower() == "cholec80"  # defined only for Cholec80
-    nlabels = eval_dataset.num_phases
-    test_ids = eval_dataset.get_datasplit(datasplit)['test']
     targets = eval_dataset.get_targets(test_ids, data_root, fps)
+    nlabels = len(labels)
 
     predictions_dir = os.path.join(results_root, experiment, datasplit)
     if run is not None:
@@ -370,13 +380,15 @@ def get_results(experiment, datasplit, data_root, results_root="PhaseMetrics/res
 
         if return_conf_mat:
             run_results, conf_mat = get_results_(
-                predictions_file, targets, test_ids, nlabels, fps, tolerate_slighly_unequal_lengths,
+                predictions_file, targets, test_ids, labels, fps,
+                tolerate_slighly_unequal_lengths=tolerate_slighly_unequal_lengths, ignore_step_38=ignore_step_38,
                 return_conf_mat=True, compute_relaxed_metrics=compute_relaxed_metrics
             )
             confusion_matrix += conf_mat
         else:
             run_results = get_results_(
-                predictions_file, targets, test_ids, nlabels, fps, tolerate_slighly_unequal_lengths,
+                predictions_file, targets, test_ids, labels, fps,
+                tolerate_slighly_unequal_lengths=tolerate_slighly_unequal_lengths, ignore_step_38=ignore_step_38,
                 return_conf_mat=False, compute_relaxed_metrics=compute_relaxed_metrics
             )
         run_results["run"] = (cnt, run_dir)
@@ -392,12 +404,14 @@ def get_results(experiment, datasplit, data_root, results_root="PhaseMetrics/res
         return experiment_results
 
 
-def get_results_(predictions_file, targets, test_ids, nlabels, fps=1, tolerate_slighly_unequal_lengths=False,
+def get_results_(predictions_file, targets, test_ids, labels, fps=1,
+                 tolerate_slighly_unequal_lengths=False, ignore_step_38=False,
                  return_conf_mat=False, compute_relaxed_metrics=True):
     predictions_dict = yaml.safe_load(open(predictions_file))
     assert (predictions_dict['fps'] == fps)
 
     run_results = dict()
+    nlabels = len(labels)
     framewise_confusion_matrix = np.zeros([nlabels, nlabels], dtype=np.int64)
     for video_id in test_ids:
         y_pred = np.asarray(predictions_dict[video_id])
@@ -412,12 +426,20 @@ def get_results_(predictions_file, targets, test_ids, nlabels, fps=1, tolerate_s
                 video_id, len_pred, len_expected
             ))
 
+        if ignore_step_38:
+            mask = (y_true == 38)
+            cnt = mask.sum()
+            if cnt > 0:
+                print("Found {} s of step 38 in video {}.".format(cnt / fps, video_id))
+                y_true = y_true[~mask]
+                y_pred = y_pred[~mask]
+
         assert y_pred.shape[0] == y_true.shape[0], \
             "Cannot compare predictions for video {} with length {} to ground truth annotation with length {}!".format(
                 video_id, y_pred.shape[0], y_true.shape[0]
             )
 
-        run_results[video_id] = calc_video_metrics(y_true, y_pred, nlabels)
+        run_results[video_id] = calc_video_metrics(y_true, y_pred, labels)
         framewise_confusion_matrix += run_results[video_id]["confusion_matrix"]
 
         if compute_relaxed_metrics is True:
@@ -436,8 +458,8 @@ def get_results_(predictions_file, targets, test_ids, nlabels, fps=1, tolerate_s
         return run_results
 
 
-def calc_video_metrics(y_true, y_pred, nlabels):
-    if (y_true.shape[0] != y_pred.shape[0]):
+def calc_video_metrics(y_true, y_pred, labels):
+    if y_true.shape[0] != y_pred.shape[0]:
         raise RuntimeError("Incompatible shapes: y_true {}, y_pred {}".format(y_true.shape, y_pred.shape))
 
     metrics = {
@@ -456,19 +478,17 @@ def calc_video_metrics(y_true, y_pred, nlabels):
         'edit_score': None,
     }
 
-    labels = list(range(nlabels))
-
     metrics['accuracy'] = accuracy_score(y_true, y_pred)
     metrics['balanced_accuracy'] = balanced_accuracy_score(y_true, y_pred, adjusted=False)
     metrics['confusion_matrix'] = confusion_matrix(y_true, y_pred, labels=labels, normalize=None)
 
     for nan_strategy in ["A", "B"]:
-        precision = calc_classification_scores(precision_score, y_true, y_pred, nlabels, nan_strategy=nan_strategy)
+        precision = calc_classification_scores(precision_score, y_true, y_pred, labels, nan_strategy=nan_strategy)
         macro_precision = np.nanmean(precision)
-        recall = calc_classification_scores(recall_score, y_true, y_pred, nlabels, nan_strategy=nan_strategy)
+        recall = calc_classification_scores(recall_score, y_true, y_pred, labels, nan_strategy=nan_strategy)
         macro_recall = np.nanmean(recall)
-        f1 = calc_classification_scores(f1_score, y_true, y_pred, nlabels, nan_strategy=nan_strategy)
-        jaccard = calc_classification_scores(jaccard_score, y_true, y_pred, nlabels, nan_strategy=nan_strategy)
+        f1 = calc_classification_scores(f1_score, y_true, y_pred, labels, nan_strategy=nan_strategy)
+        jaccard = calc_classification_scores(jaccard_score, y_true, y_pred, labels, nan_strategy=nan_strategy)
 
         metrics['precision'][nan_strategy] = precision
         metrics['macro_precision'][nan_strategy] = macro_precision
@@ -487,12 +507,12 @@ def calc_video_metrics(y_true, y_pred, nlabels):
 
     metrics['edit_score'] = calc_edit_score(y_true, y_pred)
     for overlap in [10, 25, 50, 75, 90]:
-        metrics['overlap_f1_{}'.format(overlap)] = calc_overlap_f1(y_true, y_pred, nlabels, overlap=overlap / 100)
+        metrics['overlap_f1_{}'.format(overlap)] = calc_overlap_f1(y_true, y_pred, labels, overlap=overlap / 100)
 
     return metrics
 
 
-def calc_classification_scores(score_fn, y_true, y_pred, nlabels, nan_strategy="A"):
+def calc_classification_scores(score_fn, y_true, y_pred, labels, nan_strategy="A"):
     """Calculate phase-wise classification scores with custom undefined value handling."""
     assert (score_fn in [precision_score, recall_score, f1_score, jaccard_score])
     assert (nan_strategy in ["A", "B", "C"])
@@ -500,47 +520,47 @@ def calc_classification_scores(score_fn, y_true, y_pred, nlabels, nan_strategy="
     # B: set scores to NaN for phase labels that are missing in y_true
     # C: if phase label is missing in both y_true and y_pred, set score to 1 if score_fn in {Precision, F1, Jaccard}
 
-    labels = list(range(nlabels))
     scores = score_fn(y_true, y_pred, labels=labels, average=None, zero_division=0)  # phase-wise scores
-    assert (len(scores) == nlabels)
+    assert len(scores) == len(labels)
 
     # handle undefined values (NaNs)
-    for label in range(nlabels):
+    for idx in range(len(labels)):
+        label = labels[idx]
         label_missing = np.sum(y_true == label) == 0
         label_not_predicted = np.sum(y_pred == label) == 0
 
         if nan_strategy == "A":
             if score_fn == precision_score and label_not_predicted:
-                assert (scores[label] == 0)
-                scores[label] = np.nan
+                assert (scores[idx] == 0)
+                scores[idx] = np.nan
             elif score_fn == recall_score and label_missing:
-                assert (scores[label] == 0)
-                scores[label] = np.nan
+                assert (scores[idx] == 0)
+                scores[idx] = np.nan
             elif (score_fn in [f1_score, jaccard_score]) and (label_missing and label_not_predicted):
-                assert (scores[label] == 0)
-                scores[label] = np.nan
+                assert (scores[idx] == 0)
+                scores[idx] = np.nan
         elif nan_strategy == "B":
             if label_missing:
-                assert (scores[label] == 0)
-                scores[label] = np.nan
+                assert (scores[idx] == 0)
+                scores[idx] = np.nan
             elif score_fn == precision_score and label_not_predicted:
-                assert (scores[label] == 0)
-                scores[label] = np.nan
+                assert (scores[idx] == 0)
+                scores[idx] = np.nan
         else:  # nan_strategy == "C"
             if label_missing:
                 if score_fn == recall_score:
-                    assert (scores[label] == 0)
-                    scores[label] = np.nan
+                    assert (scores[idx] == 0)
+                    scores[idx] = np.nan
                 else:
                     assert (score_fn in [precision_score, f1_score, jaccard_score])
                     if label_not_predicted:
-                        assert (scores[label] == 0)
-                        scores[label] = 1
+                        assert (scores[idx] == 0)
+                        scores[idx] = 1
                     else:
-                        assert (scores[label] == 0)
+                        assert (scores[idx] == 0)
             elif score_fn == precision_score and label_not_predicted:
-                assert (scores[label] == 0)
-                scores[label] = np.nan
+                assert (scores[idx] == 0)
+                scores[idx] = np.nan
 
     return scores
 
@@ -738,13 +758,18 @@ def main():
     parser.add_argument("--tolerate_slighly_unequal_lengths", action='store_true',
                         help="If this flag is set, the script will tolerate predicted sequences that are "
                              "up to 2 * <fps> shorter than the ground truth.")
+    parser.add_argument("--ignore_step_38", action='store_true',
+                        help="If this flag is set, the script will ignore Step 38, "
+                             "which occurs in only one video in MultiBypass140.")
 
     args = parser.parse_args()
 
     report_results(
         args.experiment, args.datasplit, args.data_root, args.results_root, args.run, args.out_dir,
-        eval_data=args.eval_data, fps=args.fps, tolerate_slighly_unequal_lengths=args.tolerate_slighly_unequal_lengths
+        eval_data=args.eval_data, fps=args.fps,
+        tolerate_slighly_unequal_lengths=args.tolerate_slighly_unequal_lengths, ignore_step_38=args.ignore_step_38
     )
+
 
 if __name__ == '__main__':
     main()

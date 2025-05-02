@@ -209,7 +209,6 @@ class MultiBypass140Steps(EvalData):
 
     phase_map = dict({str(i): i for i in phase_labels})
     phase_map['-1'] = -1
-    phase_map['38'] = -1  # annotated in only one video
 
     @classmethod
     def get_datasplit(cls, datasplit):

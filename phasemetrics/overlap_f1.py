@@ -3,9 +3,9 @@ import numpy as np
 from .edit_score import segment_labels, segment_intervals
 
 
-def calc_overlap_f1(y_true, y_pred, nlabels, overlap=0.5):
+def calc_overlap_f1(y_true, y_pred, labels, overlap=0.5):
     assert (0 < overlap <= 1)
-    TP, FP, FN = overlap_(y_pred, y_true, nlabels, bg_class=None, overlap=overlap)
+    TP, FP, FN = overlap_(y_pred, y_true, labels, bg_class=None, overlap=overlap)
 
     if (2 * TP + FP + FN) > 0:
         f1 = 2 * TP / (2 * TP + FP + FN)
@@ -41,7 +41,7 @@ SOFTWARE.
 
 
 # from https://github.com/colincsl/TemporalConvolutionalNetworks/blob/master/code/metrics.py
-def overlap_(p, y, n_classes, bg_class, overlap):
+def overlap_(p, y, labels, bg_class, overlap):
     true_intervals = np.array(segment_intervals(y))
     true_labels = segment_labels(y)
     pred_intervals = np.array(segment_intervals(p))
@@ -59,11 +59,18 @@ def overlap_(p, y, n_classes, bg_class, overlap):
 
     # We keep track of the per-class TPs, and FPs.
     # In the end we just sum over them though.
-    TP = np.zeros(n_classes, float)
-    FP = np.zeros(n_classes, float)
+    nlabels = len(labels)
+    to_index = dict()
+    i = 0
+    for label in labels:
+        to_index[label] = i
+        i += 1
+    TP = np.zeros(nlabels, float)
+    FP = np.zeros(nlabels, float)
     true_used = np.zeros(n_true, float)
 
     for j in range(n_pred):
+        pred_label = pred_labels[j]
         # Compute IoU against all others
         intersection = np.minimum(pred_intervals[j, 1], true_intervals[:, 1]) - np.maximum(pred_intervals[j, 0], true_intervals[:, 0])
         union = np.maximum(pred_intervals[j, 1], true_intervals[:, 1]) - np.minimum(pred_intervals[j, 0], true_intervals[:, 0])
@@ -75,10 +82,10 @@ def overlap_(p, y, n_classes, bg_class, overlap):
         # If the IoU is high enough and the true segment isn't already used
         # Then it is a true positive. Otherwise is it a false positive.
         if IoU[idx] >= overlap and not true_used[idx]:
-            TP[pred_labels[j]] += 1
+            TP[to_index[pred_label]] += 1
             true_used[idx] = 1
         else:
-            FP[pred_labels[j]] += 1
+            FP[to_index[pred_label]] += 1
 
     TP = TP.sum()
     FP = FP.sum()
