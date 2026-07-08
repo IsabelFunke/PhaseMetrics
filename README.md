@@ -12,6 +12,8 @@ such as [TMRNet](https://github.com/YuemingJin/TMRNet/tree/main/code/eval/result
 
 ## Updates
 
+- Jan 2025: For easier use and installation, a packaged version of this code is available, see the '[package](https://gitlab.com/nct_tso_public/phasemetrics/-/tree/package)' branch.
+
 - Jan 2025: Added support for the 
 [SAR-RARP50](https://rdr.ucl.ac.uk/projects/SAR-RARP50_Segmentation_of_surgical_instrumentation_and_Action_Recognition_on_Robot-Assisted_Radical_Prostatectomy_Challenge/191091) dataset. 
 
